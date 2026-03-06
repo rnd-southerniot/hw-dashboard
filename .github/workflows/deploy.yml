@@ -1,0 +1,36 @@
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Deploy via SSH
+        uses: appleboy/ssh-action@v1
+        with:
+          host:     ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key:      ${{ secrets.VPS_SSH_KEY }}
+          script: |
+            set -e
+            cd /opt/hw-dashboard
+            git pull origin main
+
+            # Run migrations before restarting
+            docker compose -f docker-compose.prod.yml run --rm backend node src/migrate.js
+
+            # Rolling rebuild (backend then frontend)
+            docker compose -f docker-compose.prod.yml up -d --build --no-deps backend
+            docker compose -f docker-compose.prod.yml up -d --build --no-deps frontend
+
+            # Reload nginx (no downtime)
+            docker compose -f docker-compose.prod.yml exec -T nginx nginx -s reload
+
+            echo "Deploy complete: $(date)"
